@@ -18,10 +18,12 @@ import threading
 import sys
 from datetime import datetime, timezone
 import json
+import pandas as pd #para contar los registros del Excel
+from pathlib import Path #para ubicar la carpeta data
 
 #=== Configuraciones e Inicializaciones===
 load_dotenv()
-modelo = ChatGoogleGenerativeAI(model="gemini-3.6-flash")
+modelo = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
 
 #=== Persistencia y Análisis de Trazabilidad ===
 def registrar_traza(session_id: str, entrada: str, resultado: dict) -> None:
@@ -202,8 +204,107 @@ def generar_reembolso(numero_pedido: str, monto: float) -> str:
     #Acciones para regresar el dinero (Ej: llamada a la pasarela de pago)
     return f"Reembolso de {monto} fue generado con éxito para el pedido {numero_pedido}"
 
+#=== Herramientas para el Excel de mantenimiento de vía ===
+#Las herramientas de envíos de arriba quedan definidas, pero el agente ya no las usa.
+#La idea es la de mi decisión de arquitectura: el modelo solo elige los filtros y pandas cuenta.
+
+CARPETA_DATA = Path(__file__).resolve().parent.parent / "data"
+RUTA_EXCEL = CARPETA_DATA / "registros_prueba.xlsx"
+CARPETA_REPORTES = CARPETA_DATA / "reportes"
+
+df_registros = pd.read_excel(RUTA_EXCEL)
+
+#Nombres cortos para que el modelo no tenga que escribir los nombres largos de las columnas
+COLUMNAS = {
+    "orden": "Orden de trabajo",
+    "persona": "Personal que Ejecuta la Pauta/ Colaborador EPS",
+    "cuadrilla": "Cuadrilla",
+    "ramal": "Ramal",
+}
+
+def filtrar_registros(persona: str = "", cuadrilla: str = "", ramal: str = "") -> pd.DataFrame:
+    """Filtra el Excel. Busca el texto dentro de la celda, sin importar mayúsculas,
+    para que 'Principal Baja' encuentre 'RPPAL-BAJA( Principal Baja )'."""
+    resultado = df_registros
+    for columna, valor in [("persona", persona), ("cuadrilla", cuadrilla), ("ramal", ramal)]:
+        if valor:
+            coincide = resultado[COLUMNAS[columna]].astype(str).str.contains(valor, case=False, regex=False, na=False)
+            resultado = resultado[coincide]
+    return resultado
+
+class ArgumentosFiltro(BaseModel):
+    persona: str = Field(default="", description="Nombre o parte del nombre del trabajador, por ejemplo 'Julio Varela'. Vacío si no se filtra por persona.")
+    cuadrilla: str = Field(default="", description="Nombre o parte del nombre de la cuadrilla, por ejemplo 'Intermedia Baja D1'. Vacío si no se filtra por cuadrilla.")
+    ramal: str = Field(default="", description="Código o nombre del ramal, por ejemplo 'RPPAL-BAJA' o 'Pampa'. Vacío si no se filtra por ramal.")
+
+@tool(args_schema=ArgumentosFiltro)
+def contar_registros(persona: str = "", cuadrilla: str = "", ramal: str = "") -> str:
+    """
+    Cuenta los registros de mantenimiento de vía que cumplen los filtros (persona, cuadrilla y/o ramal).
+    Usar SIEMPRE que pregunten cuántos trabajos o registros hay; nunca contar a mano.
+    """
+    resultado = filtrar_registros(persona, cuadrilla, ramal)
+    ordenes = resultado[COLUMNAS["orden"]].nunique()
+    return f"{len(resultado)} registros ({ordenes} órdenes de trabajo distintas) con filtros persona='{persona}', cuadrilla='{cuadrilla}', ramal='{ramal}'."
+
+@tool
+def listar_valores(columna: str) -> str:
+    """
+    Muestra los valores que existen en una columna ('persona', 'cuadrilla' o 'ramal') y cuántos registros tiene cada uno.
+    Usar cuando la pregunta es ambigua (por ejemplo 'Pampa' es ramal y también cuadrilla) o para saber qué opciones hay.
+    """
+    if columna not in ("persona", "cuadrilla", "ramal"):
+        return "Columna no válida. Usa 'persona', 'cuadrilla' o 'ramal'."
+    conteo = df_registros[COLUMNAS[columna]].value_counts()
+    return "; ".join(f"{valor}: {cantidad}" for valor, cantidad in conteo.items())
+
+@tool(args_schema=ArgumentosFiltro)
+def exportar_reporte(persona: str = "", cuadrilla: str = "", ramal: str = "") -> str:
+    """
+    Guarda en un Excel nuevo (carpeta data/reportes) los registros que cumplen los filtros.
+    Usar solo cuando el usuario pide exportar o generar un reporte. Es reversible: basta con borrar el archivo.
+    """
+    resultado = filtrar_registros(persona, cuadrilla, ramal)
+    if resultado.empty:
+        return "No hay registros con esos filtros; no se generó ningún reporte."
+
+    CARPETA_REPORTES.mkdir(parents=True, exist_ok=True)
+    #El nombre lleva fecha y hora para no sobrescribir nunca un reporte anterior
+    nombre = f"reporte_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    resultado.to_excel(CARPETA_REPORTES / nombre, index=False)
+    return f"Reporte '{nombre}' guardado con {len(resultado)} registros."
+
+@tool
+def enviar_reporte_gerencia(nombre_archivo: str, mensaje: str) -> str:
+    """
+    Envía a gerencia un reporte ya generado con exportar_reporte, junto con un mensaje.
+    Acción irreversible: una vez enviado no se puede retirar. Requiere aprobación humana.
+    """
+    #Límite: solo se pueden enviar reportes que salieron de exportar_reporte (el número lo calculó pandas, no el modelo)
+    ruta = CARPETA_REPORTES / Path(nombre_archivo).name
+    if not ruta.exists():
+        return f"El reporte '{nombre_archivo}' no existe en data/reportes. Primero hay que generarlo con exportar_reporte."
+
+    registros = len(pd.read_excel(ruta))
+    texto = f"[SUPERVISIÓN HUMANA REQUERIDA] Enviar a gerencia '{ruta.name}' ({registros} registros) con el mensaje: '{mensaje}'. ¿Desea aprobar? (s/n): "
+    aprobado = esperar_aprobacion(texto, tiempo_limite_segundos=15)
+
+    registrar_aprobacion(
+        herramienta="enviar_reporte_gerencia",
+        argumentos={"nombre_archivo": ruta.name, "mensaje": mensaje},
+        aprobado=aprobado
+    )
+
+    if not aprobado:
+        return "Envío no aprobado por el supervisor o cancelado por timeout. El reporte no se envió."
+
+    #Simulado: aquí iría el envío real por correo
+    print(f"(simulado) Correo enviado a gerencia con {ruta.name}")
+    return f"Reporte '{ruta.name}' enviado a gerencia."
+
 #Listado de herramientas
-herramientas = [consultar_estado_envio_detallado, calcular_costo_envio, cambiar_direccion_entrega, generar_reembolso]
+#herramientas = [consultar_estado_envio_detallado, calcular_costo_envio, cambiar_direccion_entrega, generar_reembolso] #versión envíos
+herramientas = [contar_registros, listar_valores, exportar_reporte, enviar_reporte_gerencia]
 
 #=== Gestión de historial en memoria ===
 historiales = {}
@@ -222,8 +323,11 @@ def obtener_historial(session_id: str): #cliente_567
 
 #=== Construcción del agente ===
 prompt_agente = ChatPromptTemplate.from_messages([
+    # (
+    #     "system", "Eres un asistente de logística que responde preguntas usando las herramientas disponibles."
+    # ),
     (
-        "system", "Eres un asistente de logística que responde preguntas usando las herramientas disponibles."
+        "system", "Eres un asistente para la gerencia y jefaturas de una constructora. Respondes preguntas sobre los registros de mantenimiento de vía usando SOLO las herramientas disponibles. Nunca inventes ni calcules números tú mismo: usa contar_registros. Si una palabra puede ser ramal, cuadrilla o persona, usa listar_valores o pregunta. Basa tu respuesta solo en lo que devuelven las herramientas."
     ),
     MessagesPlaceholder("chat_history"), #messaesplaaceholder es el espacio donde va anotando
     ("human", "{entrada}"),
@@ -306,16 +410,29 @@ if __name__ == "__main__":
     #     print(registro)
 
     #MODIFICACIÓN: una entrada por cada herramienta (riesgo bajo, medio y alto), todas con traza
+    # pruebas = [
+    #     ("cliente_246", "¿Cuánto me cuesta enviar un paquete de 2.5kg a 50km?"),
+    #     ("cliente_456", "¿Cuál es el estado del envío AR12345, con su historial?"),
+    #     ("cliente_789", "Quiero cambiar la dirección de entrega del envío AR12345 a Av. Angamos 0610, Antofagasta"),
+    #     ("cliente_123", "Mi pedido PED123 llegó roto. Exijo un reembolso de mis 25000 pesos."),
+    # ]
+
+    #una prueba por herramienta. Las dos últimas usan la misma sesión para que la memoria recuerde el reporte
     pruebas = [
-        ("cliente_246", "¿Cuánto me cuesta enviar un paquete de 2.5kg a 50km?"),
-        ("cliente_456", "¿Cuál es el estado del envío AR12345, con su historial?"),
-        ("cliente_789", "Quiero cambiar la dirección de entrega del envío AR12345 a Av. Angamos 0610, Antofagasta"),
-        ("cliente_123", "Mi pedido PED123 llegó roto. Exijo un reembolso de mis 25000 pesos."),
+        ("jefatura_01", "¿Cuántos registros tiene Julio Varela?"),
+        ("jefatura_02", "¿Qué ramales hay en los registros y cuántos trabajos tiene cada uno?"),
+        ("gerencia_01", "Exporta un reporte con los trabajos de Julio Varela en el ramal RPAMPA"),
+        ("gerencia_01", "Envía ese reporte a gerencia con el mensaje 'Trabajos de Julio Varela en Pampa'"),
     ]
 
     for session_id, entrada in pruebas:
         config = {"configurable": {"session_id": session_id}}
-        resultado = agente_con_memoria.invoke({"entrada": entrada}, config)
+        #si la API falla (503 o 429), avisa y sigue con la siguiente prueba en vez de caerse
+        try:
+            resultado = agente_con_memoria.invoke({"entrada": entrada}, config)
+        except Exception as error:
+            print(f"No se pudo responder '{entrada}' porque falló la API: {error}")
+            continue
         print("Respuesta:", resultado["output"])
         registrar_traza(session_id=session_id, entrada=entrada, resultado=resultado)
 
