@@ -1,0 +1,48 @@
+# Manual de Usuario - Formularios Digitales de Terreno en Eskuad v1.0
+
+## 1. Propósito y Alcance del Sistema
+
+Este manual describe el uso de los formularios digitales de terreno en la aplicación Eskuad para obras de mantenimiento ferroviario. El objetivo del sistema es reemplazar los formularios en papel, que generaban campos vacíos, fotos mal tomadas y letra ilegible, obligando a la oficina a contactar a terreno para corregir la información.
+
+El sistema cubre siete formularios: Pauta de Ejecución de Soldaduras Aluminotérmicas, Pauta de Ejecución de Soldaduras Eléctricas, Pauta de Mantenimiento Liviano de Enlaces, Recepción de Trabajos de Emergencia, Verificación de Fallas por Riel Quebrado, Análisis de Fallas en Vías y Protocolo de Recepción de Geometría de Vía.
+
+## 2. Roles y Responsabilidades
+
+- Jefe de grupo: completa el formulario en terreno desde una tablet o celular al terminar cada trabajo.
+- Oficina o digitador: revisa los formularios recibidos, descarga el reporte en PDF y carga la información en SAP para cerrar la orden de trabajo.
+- Soporte del sistema: crea y corrige las plantillas de los formularios, administra los usuarios y resuelve las incidencias reportadas.
+
+Los equipos trabajan en dos turnos que van de jueves a miércoles. Cada jefe de grupo tiene un usuario personal y no debe compartir su clave con otras personas.
+
+## 3. Llenado del Formulario en Terreno
+
+Antes de comenzar, el jefe de grupo debe seleccionar el formulario correcto según el tipo de trabajo y verificar que la fecha y la ubicación (kilómetro de la vía) estén registradas.
+
+- Los campos marcados con asterisco son obligatorios: el formulario no se puede enviar si alguno queda vacío.
+- Cada formulario exige como mínimo dos fotografías: una antes y otra después del trabajo.
+- Las fotos deben tomarse con luz suficiente y mostrar el kilómetro o un punto de referencia de la vía.
+- El formulario se cierra con la firma digital del jefe de grupo en la sección de Cierre y Firmas.
+
+## 4. Trabajo sin Señal y Sincronización
+
+La aplicación permite completar formularios sin conexión a internet, lo que es habitual en tramos alejados de la vía. Los formularios llenados sin señal quedan guardados en el dispositivo con estado Pendiente de envío.
+
+- Al recuperar la señal, la aplicación sincroniza automáticamente los formularios pendientes.
+- El jefe de grupo debe sincronizar a más tardar al final de su turno.
+- No se debe desinstalar la aplicación ni cerrar la sesión mientras existan formularios pendientes, porque se pierde la información no sincronizada.
+
+## 5. Generación y Envío del Reporte
+
+El reporte en PDF del formulario solo se puede generar desde un computador, no desde el celular ni la tablet. Por esta razón, la oficina es responsable de descargar el reporte y enviarlo a los destinatarios.
+
+- La oficina debe revisar los formularios recibidos durante la misma jornada.
+- Si encuentra un error, devuelve el formulario al jefe de grupo indicando el campo a corregir.
+- El reporte PDF se envía al digitador, que sube el documento y las fotos a SAP para cerrar la orden de trabajo.
+
+## 6. Problemas Frecuentes y Soporte
+
+- Si el formulario no permite enviarse, revise que todos los campos obligatorios estén completos y que estén las dos fotografías mínimas.
+- Si un formulario no aparece en la oficina, confirme en el dispositivo que no siga en estado Pendiente de envío y fuerce la sincronización con conexión a internet.
+- Si el reporte descargado aparece dañado o con celdas vacías, el problema está en la plantilla del formulario: debe reportarse al soporte del sistema con el nombre del formulario y la fecha.
+
+Las incidencias se reportan al soporte del sistema por el grupo de coordinación del proyecto, indicando el nombre del formulario, el turno y una captura de pantalla del error.

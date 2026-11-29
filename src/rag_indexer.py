@@ -225,10 +225,10 @@ if __name__ == "__main__":
     #     print(r.page_content)
 
     #Instalación adicional si queremos leer pdf, docs, etc
-    with open("manual_de_usuario.txt", "r", encoding="utf-8") as f: #r: read, a: append, w: write
+    with open("manual_eskuad.txt", "r", encoding="utf-8") as f: #r: read, a: append, w: write
         contenido = f.read()
 
-    documentos = [Document(page_content=contenido, metadata={"fuente": "manual_de_usuario.txt", "fecha": "2026-11-13"})]
+    documentos = [Document(page_content=contenido, metadata={"fuente": "manual_eskuad.txt", "fecha": "2026-11-13"})]
 
     #indexar_corpus(documentos, CARPETA_DB, es_documento=True) #comentado para que no vuelvan a ingresar el manual de usuario en su vs
 
@@ -252,4 +252,4 @@ if __name__ == "__main__":
 
     #*****ADVERTENCIA***** Código para borrar todo mi vectorstore
     # if os.path.exists(CARPETA_DB):
-    #     shutil.rmtree(CARPETA_DB)
+    #     shutil.rmtree(CARPETA_DB) 

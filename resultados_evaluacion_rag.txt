@@ -1,0 +1,16 @@
+Fecha: 2026-11-29
+Configuracion: k=3, chunk_size=200, chunk_overlap=30
+
+P=0.33 | R=0.50 | F1=0.40 | ¿Qué formularios cubre el sistema?
+P=0.33 | R=0.33 | F1=0.33 | ¿Cuáles son los roles del sistema y qué hace cada uno?
+P=0.67 | R=0.67 | F1=0.67 | ¿Qué requisitos debe cumplir un formulario para poder enviarse?
+P=0.67 | R=0.67 | F1=0.67 | ¿Qué pasa con los formularios que se llenan sin señal?
+P=0.33 | R=1.00 | F1=0.50 | ¿Desde qué dispositivo se puede generar el reporte PDF?
+P=0.33 | R=1.00 | F1=0.50 | ¿Cuántas fotografías exige como mínimo cada formulario?
+P=0.33 | R=1.00 | F1=0.50 | ¿Qué días abarcan los turnos de trabajo?
+P=0.33 | R=1.00 | F1=0.50 | ¿Qué hace la oficina si encuentra un error en un formulario?
+P=0.33 | R=1.00 | F1=0.50 | ¿Qué riesgo hay en desinstalar la aplicación con formularios pendientes?
+P=0.33 | R=1.00 | F1=0.50 | ¿Qué hacer si el reporte descargado aparece dañado o con celdas vacías?
+P=0.33 | R=1.00 | F1=0.50 | ¿Cómo se reporta una incidencia al soporte del sistema?
+P=0.67 | R=1.00 | F1=0.80 | ¿Quién sube el reporte a SAP para cerrar la orden de trabajo?
+P=0.00 | R=n/a | F1=0.00 | ¿Cuánto cuesta la licencia de Eskuad?
