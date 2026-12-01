@@ -20,12 +20,16 @@ from datetime import datetime, timezone
 import json
 import pandas as pd #para contar los registros del Excel
 from pathlib import Path #para ubicar la carpeta data
+import hashlib #para la huella de los textos en las trazas
 
 #=== Configuraciones e Inicializaciones===
 load_dotenv()
 modelo = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
 
 #=== Persistencia y Análisis de Trazabilidad ===
+def generar_huella(texto: str) -> str:
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]
+
 def registrar_traza(session_id: str, entrada: str, resultado: dict) -> None:
     """resultado = {"intermediate_steps": [
         {
@@ -40,16 +44,18 @@ def registrar_traza(session_id: str, entrada: str, resultado: dict) -> None:
     registro = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "session_id": session_id,
-        "entrada": entrada,
+        #no guardo textos con nombres de trabajadores, solo largos y huellas
+        "entrada_len": len(entrada),
+        "entrada_hash": generar_huella(entrada),
         "acciones": [
             {
                 "herramienta": accion.tool,
-                "argumentos": accion.tool_input,
-                "observacion": observacion
+                "argumentos": list(accion.tool_input) if isinstance(accion.tool_input, dict) else [], #solo los nombres, no los valores
+                "observacion_len": len(str(observacion))
             }
             for accion, observacion in resultado.get("intermediate_steps", [])
         ],
-        "respuesta_final": resultado.get("output", "")
+        "respuesta_final_len": len(resultado.get("output", ""))
     }
 
     with open("trazas_agente.jsonl", "a", encoding="utf-8") as archivo:

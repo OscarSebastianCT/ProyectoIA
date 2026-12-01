@@ -1,4 +1,4 @@
-Fecha: 2026-11-29
+Fecha: 2026-11-30
 Configuracion: k=3, chunk_size=200, chunk_overlap=30
 
 P=0.33 | R=0.50 | F1=0.40 | ¿Qué formularios cubre el sistema?
@@ -14,3 +14,5 @@ P=0.33 | R=1.00 | F1=0.50 | ¿Qué hacer si el reporte descargado aparece dañad
 P=0.33 | R=1.00 | F1=0.50 | ¿Cómo se reporta una incidencia al soporte del sistema?
 P=0.67 | R=1.00 | F1=0.80 | ¿Quién sube el reporte a SAP para cerrar la orden de trabajo?
 P=0.00 | R=n/a | F1=0.00 | ¿Cuánto cuesta la licencia de Eskuad?
+
+Promedio: P=0.42 | R=0.85 | F1=0.53

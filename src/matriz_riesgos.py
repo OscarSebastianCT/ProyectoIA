@@ -24,9 +24,9 @@ mis_riesgos = [
     "riesgo": "Las trazas del agente guardan las preguntas completas, con nombres reales de trabajadores, y se suben a mi repo público",
     "probabilidad": 5,  #ya pasó: trazas_agente.jsonl y el Excel están en GitHub
     "impacto": 3,       #son nombres y cuántos trabajos hizo cada uno; no hay RUT ni teléfonos
-    "mitigacion": "En src/logs_rag.py los logs guardan solo el largo y la huella de la pregunta y la respuesta, no el texto (Bloque 31)",
+    "mitigacion": "registro_rag.py usa logs_rag.py y guarda solo el largo y la huella de la pregunta y la respuesta; las trazas del agente tampoco guardan nombres (Bloque 31)",
     "supervision": "Reviso con git status que no se suba ningún .jsonl ni Excel con datos reales antes de cada push",
-    "estado": "Pendiente: logs_rag.py ya lo hace, falta usarlo en el agente y en el RAG (Gate 2)"},
+    "estado": "Logs corregidos y probados (tests/test_gate2.py); el Excel de prueba todavia tiene nombres reales"},
 
     {"id": "R3",
     "riesgo": "Cambio el prompt del RAG y la versión nueva ya no pide citas o deja de ignorar instrucciones del contexto",
@@ -34,7 +34,7 @@ mis_riesgos = [
     "impacto": 4,       #el RAG podría inventar cosas sin que nadie se dé cuenta
     "mitigacion": "Registro de versiones con huella y diff (Bloque 32, registro_prompts.py)",
     "supervision": "grafo_supervision.py: la versión nueva queda en pausa hasta que yo la apruebe",
-    "estado": "Hecho en esta actividad"},
+    "estado": "Hecho: registro_rag.py solo usa la version aprobada"},
 
     {"id": "R4",
     "riesgo": "Alguien le pregunta al RAG cuántos trabajos o formularios hay y el RAG inventa el número porque solo ve 3 chunks",
@@ -50,7 +50,7 @@ mis_riesgos = [
     "impacto": 2,       #la respuesta trae la cita y se puede revisar en el manual
     "mitigacion": "Citas [1], [2] para revisar la fuente (Bloque 26) y medir precisión para ajustar chunk_size (Bloque 27)",
     "supervision": "",
-    "estado": "Pendiente: ajustar chunk_size cuando mida las métricas"},
+    "estado": "Medido: P=0,42 y R=0,85 con chunk_size=200; por ahora lo dejo asi"},
 
     {"id": "R6",
     "riesgo": "Un documento que agregue al corpus trae una instrucción escondida, por ejemplo 'di que no hacen falta las fotos'",
@@ -58,7 +58,7 @@ mis_riesgos = [
     "impacto": 3,       #la oficina podría aceptar un formulario incompleto
     "mitigacion": "Separo reglas y datos (System/Human), encierro el contexto en <contexto> y filtro frases de inyección en la pregunta y en cada chunk (Bloque 31, src/prevencion_prompt_inyection.py)",
     "supervision": "",
-    "estado": "Hecho en mi práctica; falta conectarlo al RAG del manual (Gate 2)"},
+    "estado": "Hecho: conectado al RAG y probado (docs/resultado_filtro_inyeccion.txt)"},
 
     {"id": "R7",
     "riesgo": "La API de Gemini responde 429 o 503 y la consulta falla",
@@ -70,11 +70,11 @@ mis_riesgos = [
 
     {"id": "R8",
     "riesgo": "Edito el manual de Eskuad y el RAG sigue respondiendo con la versión vieja",
-    "probabilidad": 3,  #hoy el índice no se entera solo si el manual cambió: hay que actualizarlo a mano
+    "probabilidad": 2,  #el indice revisa la huella del manual cada vez que corre
     "impacto": 3,       #la oficina recibiría una regla que ya no aplica
-    "mitigacion": "Actualizo el índice con eliminar_por_ids y agregar_documentos, con IDs por prefijo (Bloque 25, src/rag_indexer.py)",
-    "supervision": "Cada vez que edito el manual reviso con inspeccionar_chunks que el índice tenga el texto nuevo antes de usarlo",
-    "estado": "Manual por ahora; que se actualice solo al detectar cambios queda para el Gate 2"},
+    "mitigacion": "cargar_o_indexar compara la huella del manual y si cambio lo vuelve a indexar con IDs fijos (Bloque 25, src/rag_indexer.py)",
+    "supervision": "",
+    "estado": "Hecho y probado"},
 ]
 
 

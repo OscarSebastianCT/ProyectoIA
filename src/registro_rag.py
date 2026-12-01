@@ -1,27 +1,29 @@
 import time #Latencia
 import json #Registrar en jsonl la info
+import uuid #para crear el trace_id de cada consulta
 from contextlib import contextmanager #administrador de contexto: ejecuta antes, durante y después de hacerse una acción
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI #Modelo para instanciar gemini
 
-from rag_indexer import cargar_vectorstore, formatear_contexto 
+from rag_indexer import cargar_o_indexar
+from prevencion_prompt_inyection import construir_mensajes, IntentoDeInyeccionError #filtro de inyeccion que hice en el bloque 31
+from registro_prompts import registro as historial_prompts, obtener_activa #versiones del prompt del bloque 32
+from logs_rag import logger, trace_id_var, generar_huella #logs en json con trace_id del bloque 31
 
 load_dotenv()
 
-#Plantilla que me obligue a usar SOLO el contexto recuperado y también a citar [1], [2]
-PROMPT_TEMPLATE = """Responde la pregunta usando SOLO el contexto de abajo. Cita la \
-fuente de cada afirmacion con su numero entre corchetes, como [1]. Si el contexto no \
-alcanza para responder, dilo explicitamente en vez de inventar.
+MODELO = "gemini-3.5-flash-lite"
 
-Contexto:
-{contexto}
-
-Pregunta: {pregunta}
-
-Respuesta:
-
-""" #contexto = el resultado de la búsqueda de vs, formateado con formatear_contexto, pregunta = la consulta del usuario final
+#Ya no escribo el prompt aqui, lo saco de registro_prompts.py
+#solo uso la version que aprobe con grafo_supervision.py
+def prompt_activo() -> tuple[str, str]:
+    #devuelve la huella y el texto del prompt aprobado, si no hay ninguno se detiene
+    huella = obtener_activa()
+    if huella is None:
+        raise SystemExit("No hay prompt aprobado, primero corre python src/grafo_supervision.py")
+    texto = next(v["texto"] for v in historial_prompts.versiones if v["huella"] == huella)
+    return huella, texto
 
 def aprox_tokens(texto: str) -> int:
     return len(texto) // 4
@@ -63,22 +65,45 @@ def registrar_consulta(vectorstore, pregunta: str, k: int = 3) -> dict:
     Medir la latencia de cada etapa y extraer los tokens consumidos (reales) y el costo de esto
     """
     tiempos = {} #Es donde voy a almacenar la latencia de cada etapa
+    huella_prompt, texto_prompt = prompt_activo()
 
-    chat_model = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
+    #un trace_id por consulta, asi todos los logs de esta pregunta quedan unidos
+    token = trace_id_var.set(f"trace-{uuid.uuid4().hex[:8]}")
+    try:
+        return _consulta(vectorstore, pregunta, k, tiempos, huella_prompt, texto_prompt)
+    finally:
+        trace_id_var.reset(token)
+
+
+def _consulta(vectorstore, pregunta, k, tiempos, huella_prompt, texto_prompt):
+    #en los logs no guardo el texto de la pregunta, solo el largo y la huella
+    logger.info("consulta_recibida", extra={"extra_data": {
+        "pregunta_len": len(pregunta), "pregunta_hash": generar_huella(pregunta), "version_prompt": huella_prompt}})
+
+    chat_model = ChatGoogleGenerativeAI(model=MODELO)
     
     #Etapa 1: Embed y la busqueda vectorial (Consulta a mi VS) - Acción Local
     with medir(tiempos, "embed_y_busqueda"):
         retriever = vectorstore.as_retriever(search_kwargs={"k": k})
         chunks = retriever.invoke(pregunta) #busqueda vectorial con Chroma
+    logger.info("documentos_recuperados", extra={"extra_data": {"n": len(chunks), "ids": [c.id for c in chunks]}})
 
     #Etapa 2: Armado del prompt (agregando el contexto/chunks formateados) - Acción Local
+    #construir_mensajes revisa la pregunta y los chunks, saca los sospechosos y arma system + human
     with medir(tiempos, "armado_prompt"):
-        contexto, citas = formatear_contexto(chunks)
-        prompt = PROMPT_TEMPLATE.format(contexto=contexto, pregunta=pregunta)
+        try:
+            mensajes, citas, descartados = construir_mensajes(pregunta, chunks, texto_prompt)
+        except IntentoDeInyeccionError:
+            #si la pregunta trae inyeccion no llamo al modelo
+            logger.warning("pregunta_bloqueada", extra={"extra_data": {"pregunta_hash": generar_huella(pregunta)}})
+            return {"timestamp": datetime.now(timezone.utc).isoformat(), "trace_id": trace_id_var.get(),
+                    "pregunta_hash": generar_huella(pregunta), "version_prompt": huella_prompt, "bloqueada": True}
+    if descartados:
+        logger.warning("documentos_descartados", extra={"extra_data": {"n": len(descartados)}})
 
     #Etapa 3: Generación de la respuesta con Gemini
     with medir(tiempos, "generacion"):
-        respuesta = chat_model.invoke(prompt)
+        respuesta = chat_model.invoke(mensajes)
     
     #respuesta tiene usage_metadata -> tokens se gastaron. 
     #respuesta["usage_metadata"]["input_tokens"], respuesta["usage_metadata"]["output_tokens"]
@@ -94,15 +119,32 @@ def registrar_consulta(vectorstore, pregunta: str, k: int = 3) -> dict:
             tarifa_salida_x1M = 2.5
         )
     
+    texto_respuesta = respuesta.text #solo el texto, sin la "signature" que manda gemini
+    logger.info("consumo_llm", extra={"extra_data": {
+        "modo": "gemini", "modelo": MODELO,
+        "input_tokens": (tokens_reales or {}).get("input_tokens"),
+        "output_tokens": (tokens_reales or {}).get("output_tokens"),
+        "costo_usd": costo_usd, "respuesta_len": len(texto_respuesta),
+        "respuesta_hash": generar_huella(texto_respuesta)}})
+
+    print(f"[{trace_id_var.get()}] respuesta: {texto_respuesta}") #la respuesta la muestro en pantalla, no la guardo
+
     #Factor crecimiento: comparación de cuánto creció el texto de entrada vs la pregunta solita
-    factor_crecimiento = round(len(prompt) / len(pregunta), 1)
+    largo_prompt = sum(len(m.content) for m in mensajes) #System + Human
+    factor_crecimiento = round(largo_prompt / len(pregunta), 1)
 
     #Construir el diccionario con toda la info que obtuvimos
     registro = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "pregunta": pregunta,
+        "trace_id": trace_id_var.get(),
+        "pregunta_len": len(pregunta),              #ya no guardo la pregunta, solo largo y huella
+        "pregunta_hash": generar_huella(pregunta),
+        "modo": "gemini",                           #consumo real (no simulado)
         "k": k,
-        "respuesta_generada": respuesta.content,
+        "version_prompt": huella_prompt,         #que version del prompt se uso
+        "chunks_descartados": len(descartados),  #cuantos chunks saco el filtro
+        "respuesta_len": len(texto_respuesta),      #lo mismo con la respuesta
+        "respuesta_hash": generar_huella(texto_respuesta),
         "citas_disponibles": citas,
         "tiempo_ms": {etapa: round(seg * 1000, 2) for etapa, seg in tiempos.items()},
         "tiempo_total_ms": round(sum(tiempos.values()) * 1000, 2),
@@ -123,9 +165,8 @@ def guardar_registro_jsonl(registro: dict, ruta_archivo: str = "registro_latenci
     print(f"Registro guardado en {ruta_archivo}")
 
 if __name__ == "__main__":
-    CARPETA_DB = "vectorstore_ejemplo"
     K = 3
-    vs = cargar_vectorstore(CARPETA_DB)
+    vs, estado = cargar_o_indexar()  #1ra vez: crea el índice | siguientes: lo reutiliza sin gastar tokens
 
     #Preguntas del conjunto de evaluación del Bloque 27 (evaluador_rag.py)
     preguntas = [
